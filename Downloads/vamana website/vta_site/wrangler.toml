@@ -1,13 +1,13 @@
-name = "vamana-training-academy-api"
+name = "vamana-training-academy"
 main = "worker/index.js"
 compatibility_date = "2026-12-25"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
 
 [[d1_databases]]
 binding = "DB"
 database_name = "vamana-academy-enquiries"
 database_id = "REPLACE_WITH_D1_DATABASE_ID"
-migrations_dir = "worker"
-
-[[r2_buckets]]
-binding = "MEDIA"
-bucket_name = "vamana-academy-gallery"

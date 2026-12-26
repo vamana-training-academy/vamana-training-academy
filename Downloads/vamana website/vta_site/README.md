@@ -5,8 +5,8 @@ A responsive, multi-section public website for Vamana Training Academy. Includes
 ## Open in VS Code
 1. Extract this ZIP.
 2. Open the `vta_site` folder in Visual Studio Code.
-3. Use the **Live Server** extension to preview `index.html`, or deploy the folder to Cloudflare Pages.
-4. The public enquiry database endpoint uses the Cloudflare Worker in `worker/index.js`; see `SETUP.md`.
+3. Use the **Live Server** extension to preview `public/index.html`, or use Wrangler to run the Cloudflare Worker locally.
+4. The public site is served from `public/`; the enquiry API and D1 schema are in `worker/`. See `SETUP.md` for deployment.
 
 No admin panel or login page is included.
 
@@ -16,4 +16,4 @@ The programme page uses **PÁV II** (Hungarian Category II fitness-to-drive asse
 PÁV II is a separate Hungarian aptitude assessment and is not a component of EU Code 95. Its applicability depends on the driving activity and the competent authority. See the official KAV assessment information: https://vizsgakozpont.hu/pav/assessment-of-fitness-to-drive
 
 ## Backend and database
-The public information pages do not require a backend. The optional enquiry-saving feature uses the included Cloudflare Worker and a Cloudflare D1 database. If you only want enquiries to arrive through WhatsApp or email, you can keep those direct contact options and omit D1 storage.
+The enquiry form saves to Cloudflare D1 through the included Worker before opening the existing WhatsApp or Gmail draft. The customer still sends the message manually. Gallery images are served as local static assets.

@@ -113,6 +113,7 @@ html,body{background:#f7faf8}
 .bottom-nav .nav-icon span{display:block}
 .bottom-nav .nav-icon:hover,.bottom-nav .nav-icon.active{background:#075b59;color:white;box-shadow:none}
 .floating-enquire{position:fixed;z-index:90;right:18px;top:48px;display:inline-flex;align-items:center;gap:8px;padding:9px 13px;border:1px solid #20e600;border-radius:8px;background:#39ff14;color:#062e14;font:800 10px 'Manrope',sans-serif;letter-spacing:.05em;box-shadow:0 0 0 1px rgba(57,255,20,.2),0 0 18px rgba(57,255,20,.32);transition:transform .2s,box-shadow .2s}
+.contact-view .floating-enquire{display:none}
 .floating-enquire:hover{transform:translateY(-2px);box-shadow:0 0 24px rgba(57,255,20,.5)}
 .app-shell{margin-top:24px;margin-bottom:100px}
 .home-hero{min-height:500px;background:linear-gradient(135deg,#e7f6f1 0%,#fbfdfb 62%,#d9f4ec 100%);border-color:#cfe7df}

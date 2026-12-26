@@ -1,37 +1,153 @@
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
-  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
+  status,
+  headers: {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff"
+  }
 });
-const clean = (v, n=2000) => String(v ?? "").trim().slice(0,n);
+
+const programs = new Set([
+  "CODE 95",
+  "PÁV II",
+  "Driver Theory Classes",
+  "Corporate Fleet Training",
+  "Defensive Driving",
+  "General inquiry"
+]);
+
+const text = (value) => typeof value === "string" ? value.trim() : "";
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (request.method === "OPTIONS") return new Response(null,{status:204,headers:{
-      "Access-Control-Allow-Origin": url.origin, "Access-Control-Allow-Methods":"GET,POST,OPTIONS",
-      "Access-Control-Allow-Headers":"Content-Type,Authorization"
-    }});
-    if (url.pathname === "/api/health" && request.method === "GET") return json({ok:true,service:"Vamana Academy API"});
 
-    if (url.pathname === "/api/gallery" && request.method === "GET") {
-      if (!env.DB) return json({error:"Gallery database is not configured."},503);
-      const result = await env.DB.prepare("SELECT id,title,description,image_url,sort_order FROM gallery_items ORDER BY sort_order,id").all();
-      return json({items:result.results || []});
+    if (!url.pathname.startsWith("/api/")) {
+      return env.ASSETS.fetch(request);
     }
 
-    if (url.pathname === "/api/enquiries" && request.method === "POST") {
-      if (!env.DB) return json({error:"Database is not configured."},503);
-      let body; try { body = await request.json(); } catch { return json({error:"Invalid JSON."},400); }
-      if (clean(body.website,160)) return json({ok:true});
-      const name=clean(body.name,100), phone=clean(body.phone,25), email=clean(body.email,160),
-        program=clean(body.program,120), age=clean(body.age,3), message=clean(body.message,2000);
-      if (!name || !/^[+()\-\s\d]{7,25}$/.test(phone) || !program) return json({error:"Please provide a name, valid phone number and programme."},400);
-      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({error:"Please enter a valid email address."},400);
-      const fullMessage = [age ? `Age: ${age}` : '', message].filter(Boolean).join('\n');
-      await env.DB.prepare("INSERT INTO enquiries (name,phone,email,program,message) VALUES (?,?,?,?,?)").bind(name,phone,email || null,program,fullMessage || null).run();
-      return json({ok:true,message:"Your enquiry has been received. The academy will follow up."},201);
+    if (url.pathname !== "/api/enquiries") {
+      return json({ error: "API route not found." }, 404);
     }
 
-    if (url.pathname.startsWith("/api/")) return json({error:"API route not found."},404);
-    return json({error:"This Worker only serves API routes."},404);
+    if (request.method !== "POST") {
+      return json({ error: "Method not allowed." }, 405);
+    }
+
+    const origin = request.headers.get("Origin");
+    if (origin && origin !== url.origin) {
+      return json({ error: "Request origin is not allowed." }, 403);
+    }
+
+    if (!(request.headers.get("Content-Type") || "").toLowerCase().startsWith("application/json")) {
+      return json({ error: "Content-Type must be application/json." }, 415);
+    }
+
+    const contentLength = Number(request.headers.get("Content-Length") || 0);
+    if (contentLength > 12000) {
+      return json({ error: "Enquiry is too large." }, 413);
+    }
+
+    let rawBody;
+    try {
+      rawBody = await request.text();
+    } catch {
+      return json({ error: "Unable to read enquiry data." }, 400);
+    }
+    if (new TextEncoder().encode(rawBody).byteLength > 12000) {
+      return json({ error: "Enquiry is too large." }, 413);
+    }
+
+    let body;
+    try {
+      body = JSON.parse(rawBody);
+    } catch {
+      return json({ error: "Invalid JSON." }, 400);
+    }
+
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return json({ error: "Invalid enquiry data." }, 400);
+    }
+
+    if (text(body.website)) {
+      return json({ ok: true, spam: true });
+    }
+
+    if (!env.DB) {
+      return json({ error: "Database is not configured." }, 503);
+    }
+
+    const enquiryId = text(body.enquiry_id);
+    const submittedAt = text(body.submitted_at);
+    const name = text(body.name);
+    const age = text(body.age);
+    const phone = text(body.phone);
+    const email = text(body.email);
+    const program = text(body.program);
+    const message = text(body.message);
+    const channel = text(body.submission_channel);
+    const submittedDate = new Date(submittedAt);
+
+    if (enquiryId.length > 40 || !/^VTA-[A-Z0-9]+$/.test(enquiryId)) {
+      return json({ error: "Invalid enquiry ID." }, 400);
+    }
+    if (!submittedAt || Number.isNaN(submittedDate.getTime()) || submittedDate.toISOString() !== submittedAt) {
+      return json({ error: "Invalid submission date." }, 400);
+    }
+    if (!name || name.length > 100 || !/^[+()\-\s\d]{7,20}$/.test(phone) || !programs.has(program)) {
+      return json({ error: "Please provide a name, valid phone number and programme." }, 400);
+    }
+    if (age && (!/^\d{1,3}$/.test(age) || Number(age) < 16 || Number(age) > 100)) {
+      return json({ error: "Please enter an age between 16 and 100, or leave it blank." }, 400);
+    }
+    if (email && (email.length > 160 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
+      return json({ error: "Please enter a valid email address or leave it blank." }, 400);
+    }
+    if (message.length > 2000) {
+      return json({ error: "Message must be 2000 characters or fewer." }, 400);
+    }
+    if (channel !== "whatsapp" && channel !== "email") {
+      return json({ error: "Invalid submission channel." }, 400);
+    }
+
+    try {
+      await env.DB.prepare(`
+        INSERT INTO enquiries (
+          enquiry_id, submitted_at, name, age, phone, email, program, message, submission_channel
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(enquiry_id) DO UPDATE SET submission_channel = excluded.submission_channel
+      `).bind(
+        enquiryId,
+        submittedAt,
+        name,
+        age || null,
+        phone,
+        email || null,
+        program,
+        message || null,
+        channel
+      ).run();
+
+      const saved = await env.DB.prepare(`
+        SELECT enquiry_id, submitted_at, submission_channel
+        FROM enquiries
+        WHERE enquiry_id = ?
+      `).bind(enquiryId).first();
+
+      if (!saved) {
+        console.error("Enquiry write completed without a retrievable record.");
+        return json({ error: "Unable to confirm enquiry storage. Please try again." }, 500);
+      }
+
+      return json({
+        ok: true,
+        enquiry_id: saved.enquiry_id,
+        submitted_at: saved.submitted_at,
+        submission_channel: saved.submission_channel
+      }, 201);
+    } catch (error) {
+      console.error("Enquiry database write failed:", error);
+      return json({ error: "Unable to save your enquiry. Please try again." }, 500);
+    }
   }
 };
-

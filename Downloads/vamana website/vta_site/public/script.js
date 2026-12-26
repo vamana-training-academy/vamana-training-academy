@@ -1,8 +1,6 @@
 (() => {
   const views = [...document.querySelectorAll('.view')];
   const navButtons = [...document.querySelectorAll('.nav-icon')];
-  const canonical = document.querySelector('#canonical-link');
-  if (canonical && location.hostname) canonical.href = location.origin + location.pathname;
   function showView(id, updateHash = true) {
     const target = document.getElementById(id);
     if (!target || !target.classList.contains('view')) return;
@@ -101,26 +99,21 @@
     });
   }
   if (galleryHost) {
-    fetch('./api/gallery').then(r => r.ok ? r.json() : Promise.reject()).then(data => {
-      const items = data.items || [];
-      renderGallery(items);
-    }).catch(() => {
-      const localItems = [
-        ['Professional Connections','A team moment from a professional industry gathering.'],
-        ['Corporate Fleet','Professional learning and knowledge sharing in a structured setting.'],
-        ['Learning in Action','An instructor-led learning session.'],
-        ['Expert Instruction','Guidance through key learning topics.'],
-        ['Our Training Community','A group moment from the academy.'],
-        ['Classroom Exchange','Learning through discussion and shared experience.'],
-        ['Focused Learning','A structured training activity.'],
-        ['Knowledge in Practice','Candidates working through learning materials.']
-      ];
-      renderGallery(localItems.map((item, index) => ({
-        title: item[0],
-        description: item[1],
-        image_url: `./assets/gallery-${String(index + 1).padStart(2,'0')}.jpg`
-      })));
-    });
+    const localItems = [
+      ['Professional Connections','A team moment from a professional industry gathering.'],
+      ['Corporate Fleet','Professional learning and knowledge sharing in a structured setting.'],
+      ['Learning in Action','An instructor-led learning session.'],
+      ['Expert Instruction','Guidance through key learning topics.'],
+      ['Our Training Community','A group moment from the academy.'],
+      ['Classroom Exchange','Learning through discussion and shared experience.'],
+      ['Focused Learning','A structured training activity.'],
+      ['Knowledge in Practice','Candidates working through learning materials.']
+    ];
+    renderGallery(localItems.map((item, index) => ({
+      title: item[0],
+      description: item[1],
+      image_url: `./assets/gallery-${String(index + 1).padStart(2,'0')}.jpg`
+    })));
   }
   galleryPrevious.addEventListener('click', () => goToGallerySlide(currentGallerySlide - 1));
   galleryNext.addEventListener('click', () => goToGallerySlide(currentGallerySlide + 1));
@@ -155,6 +148,14 @@
   const status = document.querySelector('#form-status');
   const whatsappNumber = '919843290789';
   const academyEmail = 'vamanatrainingacademy@gmail.com';
+  const submissionButtons = [
+    document.querySelector('#send-whatsapp'),
+    document.querySelector('#send-email')
+  ];
+  let pendingSubmission = null;
+  let isSubmitting = false;
+  form.addEventListener('input', () => { pendingSubmission = null; });
+  form.addEventListener('change', () => { pendingSubmission = null; });
   function getInquiry() {
     const data = new FormData(form);
     const name = String(data.get('name') || '').trim();
@@ -181,9 +182,8 @@
     }
     return {name, phone, email, age, program, message};
   }
-  function inquiryText(d) {
-    const submittedAt = new Date();
-    const enquiryId = `VTA-${submittedAt.getTime().toString(36).toUpperCase()}`;
+  function inquiryText(d, savedSubmission) {
+    const submittedAt = new Date(savedSubmission.submitted_at);
     const dateOptions = {timeZone:'Asia/Kolkata', day:'2-digit', month:'long', year:'numeric'};
     const timeOptions = {timeZone:'Asia/Kolkata', hour:'2-digit', minute:'2-digit', hour12:true};
     const date = new Intl.DateTimeFormat('en-IN', dateOptions).format(submittedAt);
@@ -193,7 +193,7 @@ Professional Driver Training
 
 NEW ENQUIRY
 
-Enquiry ID: ${enquiryId}
+Enquiry ID: ${savedSubmission.enquiry_id}
 Date: ${date}
 Time: ${time} IST
 
@@ -213,23 +213,81 @@ ${d.message || 'Not provided'}
 This is an automated enquiry from
 www.vamanatrainingacademy.com`;
   }
-  document.querySelector('#send-whatsapp').addEventListener('click', () => {
-    const data = getInquiry(); if (!data) return;
-    status.textContent = 'WhatsApp is opening with your inquiry. Review it and press Send in WhatsApp.';
+  async function submitEnquiry(channel) {
+    const data = getInquiry();
+    if (!data || isSubmitting) return;
+
+    if (!pendingSubmission) {
+      const submittedAt = new Date();
+      pendingSubmission = {
+        enquiry_id: `VTA-${submittedAt.getTime().toString(36).toUpperCase()}`,
+        submitted_at: submittedAt.toISOString()
+      };
+    }
+
+    const handoffWindow = window.open('about:blank', '_blank');
+    if (handoffWindow) handoffWindow.opener = null;
+    isSubmitting = true;
+    submissionButtons.forEach(button => { button.disabled = true; });
+    status.textContent = 'Saving your enquiry…';
     status.className = 'form-status';
-    window.open(`https://wa.me/${whatsappNumber}?text=${encodeURIComponent(inquiryText(data))}`, '_blank', 'noopener,noreferrer');
-  });
-  document.querySelector('#send-email').addEventListener('click', () => {
-    const data = getInquiry(); if (!data) return;
-    status.textContent = 'Gmail is opening with the inquiry. Review it and press Send in Gmail.';
-    status.className = 'form-status';
-    const subject = `Training Inquiry — ${data.program}`;
-    const composeUrl = new URL('https://mail.google.com/mail/');
-    composeUrl.searchParams.set('view', 'cm');
-    composeUrl.searchParams.set('fs', '1');
-    composeUrl.searchParams.set('to', academyEmail);
-    composeUrl.searchParams.set('su', subject);
-    composeUrl.searchParams.set('body', inquiryText(data));
-    window.open(composeUrl.toString(), '_blank', 'noopener,noreferrer');
-  });
+    let savedToDatabase = false;
+
+    try {
+      const response = await fetch('./api/enquiries', {
+        method: 'POST',
+        headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({
+          ...data,
+          ...pendingSubmission,
+          submission_channel: channel,
+          website: String(new FormData(form).get('website') || '')
+        })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.ok) {
+        throw new Error(result.error || 'Unable to save your enquiry. Please try again.');
+      }
+      if (result.spam) {
+        handoffWindow?.close();
+        status.textContent = 'Unable to submit your enquiry. Please try again.';
+        status.className = 'form-status error';
+        return;
+      }
+      savedToDatabase = true;
+      if (!result.enquiry_id || !result.submitted_at) {
+        throw new Error('Unable to confirm enquiry storage. Please try again.');
+      }
+
+      const message = inquiryText(data, result);
+      let destination;
+      if (channel === 'whatsapp') {
+        destination = `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(message)}`;
+        status.textContent = 'WhatsApp is opening with your inquiry. Review it and press Send in WhatsApp.';
+      } else {
+        const composeUrl = new URL('https://mail.google.com/mail/');
+        composeUrl.searchParams.set('view', 'cm');
+        composeUrl.searchParams.set('fs', '1');
+        composeUrl.searchParams.set('to', academyEmail);
+        composeUrl.searchParams.set('su', `Training Inquiry — ${data.program}`);
+        composeUrl.searchParams.set('body', message);
+        destination = composeUrl.toString();
+        status.textContent = 'Gmail is opening with the inquiry. Review it and press Send in Gmail.';
+      }
+      status.className = 'form-status';
+      if (handoffWindow && !handoffWindow.closed) handoffWindow.location.replace(destination);
+      else window.location.assign(destination);
+    } catch (error) {
+      handoffWindow?.close();
+      status.textContent = savedToDatabase
+        ? 'Your enquiry was saved, but WhatsApp or Gmail could not be opened. Please open your selected app and send it manually.'
+        : error.message || 'Unable to save your enquiry. Please try again.';
+      status.className = 'form-status error';
+    } finally {
+      isSubmitting = false;
+      submissionButtons.forEach(button => { button.disabled = false; });
+    }
+  }
+  document.querySelector('#send-whatsapp').addEventListener('click', () => submitEnquiry('whatsapp'));
+  document.querySelector('#send-email').addEventListener('click', () => submitEnquiry('email'));
 })();
